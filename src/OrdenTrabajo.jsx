@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { dbGet } from "./supabase.js";
 import { esquemaDe, COLORES_MOTIVO, canvasEsquema, SelectorZonas } from "./EsquemaPrenda.jsx";
 import { renderPrenda } from "./VistaPrenda.jsx";
+import { SeccionPuntos, cargarPuntosDe, agregarPuntosPDF } from "./PuntosOrden.jsx";
 
 // ═══════════════════════ CONSTANTES Y UTILIDADES ═══════════════════════
 const T = {bg:"#faf7f2",bgCard:"#fff",bgMuted:"#f0ebe2",bgDeep:"#e6dfd4",ink:"#1e1c18",inkMid:"#5a5750",inkLt:"#9a9690",border:"#ddd8cf",borderLt:"#eae5dc",green:"#3d5a3e",greenLt:"#e8f0e8",danger:"#b03a2e",dangerLt:"#fdf0ee",warn:"#916a00",warnLt:"#fef8e6",ok:"#2d6a4f",okLt:"#e8f5ee",info:"#2c5f8a",infoLt:"#eaf2f8",violet:"#5b3f7a",violetLt:"#f2eef8"};
@@ -469,6 +470,11 @@ async function construirPDF(d) {
     }
   });
 
+  // ── gráficos de puntos (si los hay) ──
+  if (d.puntos && d.puntos.length > 0) {
+    agregarPuntosPDF(doc, d.puntos, {M: M, W: W, PIE: PIE, texto: texto, encabezado: encabezado});
+  }
+
   // ── pie de página ──
   const total = doc.getNumberOfPages();
   const pie = d.taller.nombre + (d.taller.tel ? "  -  " + d.taller.tel : "") + (d.taller.email ? "  -  " + d.taller.email : "");
@@ -587,7 +593,7 @@ export default function OrdenTrabajo({ p, onClose, app }) {
       const doc = await construirPDF({
         pedido: p, hoy: hoy(), fila: fila, tiempo: tiempo, mostrarCliente: mostrarCliente,
         lanaPorPrenda: pr ? pr.lana : 0, lanaTotal: pr ? pr.lana * p.cantidad : 0,
-        taller: cfg.taller, motivos: lista, esquema: esq
+        taller: cfg.taller, motivos: lista, esquema: esq, puntos: await cargarPuntosDe(app.pedidos.find(x => x.id === p.id) || p)
       });
       const blob = doc.output("blob");
       const nombre = "Orden_" + p.id + "_" + slug(p.prenda) + "_" + slug(p.artesana) + ".pdf";
@@ -693,6 +699,8 @@ export default function OrdenTrabajo({ p, onClose, app }) {
           </div>
         ) : null}
       </Seccion>
+
+      <SeccionPuntos p={p} app={app} onCambio={() => setPdf(null)}/>
 
       <Seccion titulo="PDF para la artesana">
         <div style={{fontSize:12,color:T.inkMid,marginBottom:10,lineHeight:1.5}}>
