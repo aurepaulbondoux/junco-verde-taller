@@ -1,18 +1,20 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { dbGet, dbSet } from "./supabase.js";
 import {
-  PUNTOS, POR_ID, GRUPOS, PALETA, POR_CLAVE_PALETA, espejarId, dibujarPunto, dibujarGrafico, margenes,
-  codificar, decodificar, generar, leyendaDe, PLANTILLAS, construirPlantilla
-} from "./puntosLib.js";
+  POR_ID, POR_CLAVE_PALETA, paletaDe, gruposDe, plantillasDe, construirPlantilla, idBase, notaLectura, espejarId,
+  dibujarPunto, dibujarGrafico, margenes, codificar, decodificar, generar, leyendaDe
+} from "./libPuntos.js";
 
 // ═══════════════════════ UTILIDADES ═══════════════════════
-const T = {bg:"#faf7f2",bgCard:"#fff",bgMuted:"#f0ebe2",ink:"#1e1c18",inkMid:"#5a5750",inkLt:"#9a9690",border:"#ddd8cf",borderLt:"#eae5dc",green:"#3d5a3e",greenLt:"#e8f0e8",danger:"#b03a2e",dangerLt:"#fdf0ee",warn:"#916a00",warnLt:"#fef8e6",ok:"#2d6a4f",okLt:"#e8f5ee",info:"#2c5f8a",infoLt:"#eaf2f8",violet:"#5b3f7a",violetLt:"#f2eef8"};
+const T = {bg:"#faf7f2",bgCard:"#fff",bgMuted:"#f0ebe2",ink:"#1e1c18",inkMid:"#5a5750",inkLt:"#9a9690",border:"#ddd8cf",borderLt:"#eae5dc",green:"#3d5a3e",greenLt:"#e8f0e8",danger:"#b03a2e",dangerLt:"#fdf0ee",warn:"#916a00",warnLt:"#fef8e6",ok:"#2d6a4f",okLt:"#e8f5ee",info:"#2c5f8a",infoLt:"#eaf2f8",violet:"#5b3f7a",violetLt:"#f2eef8",tierra:"#8b6f47"};
 const num = v => Number(v) || 0;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const norm = (x0, y0, x1, y1) => ({x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1)});
-const crearGrilla = (ancho, alto) => { const g = []; for (let y = 0; y < alto; y++) g.push(new Array(ancho).fill(0)); return g; };
+const crearGrilla = (ancho, alto, relleno) => { const g = []; for (let y = 0; y < alto; y++) g.push(new Array(ancho).fill(relleno || 0)); return g; };
 const copiarGrilla = g => g.map(f => f.slice());
 const slug = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+const TECNICAS = [{id: "tejido", nombre: "Tejido (dos agujas / circular)"}, {id: "crochet", nombre: "Crochet"}];
+const nombreTecnica = t => (t === "crochet" ? "Crochet" : "Tejido");
 
 const celdasLinea = (x0, y0, x1, y1) => {
   const out = [];
@@ -117,39 +119,46 @@ export function TabsModo({ modo, onModo }) {
 // ═══════════════════════ NUEVO GRÁFICO ═══════════════════════
 function NuevoModal({ onCrear, onCerrar }) {
   const [nombre, setNombre] = useState("");
+  const [tecnica, setTecnica] = useState("tejido");
   const [modo, setModo] = useState("plano");
   const [plantilla, setPlantilla] = useState("");
   const [ancho, setAncho] = useState("16");
   const [alto, setAlto] = useState("12");
   const mob = window.innerWidth < 768;
-  const pl = PLANTILLAS.find(p => p.id === plantilla);
+  const plantillas = plantillasDe(tecnica);
+  const pl = plantillas.find(p => p.id === plantilla);
+  const cambiarTecnica = t => { setTecnica(t); setPlantilla(""); setAncho(t === "crochet" ? "12" : "16"); };
   const crear = () => {
     const A = clamp(Math.round(num(ancho)) || 16, 4, 120);
     const Hh = clamp(Math.round(num(alto)) || 12, 4, 120);
-    const grid = pl ? construirPlantilla(pl, A) : crearGrilla(A, Hh);
-    onCrear({nombre: nombre.trim() || (pl ? pl.nombre : ""), modo: modo, grid: grid});
+    const grid = pl ? construirPlantilla(pl, A) : crearGrilla(A, Hh, idBase(tecnica));
+    onCrear({nombre: nombre.trim() || (pl ? pl.nombre : ""), modo: modo, grid: grid, tecnica: tecnica});
   };
   return (
     <div onClick={e => { if (e.target === e.currentTarget) onCerrar(); }} style={{position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(30,28,24,0.5)", display: "flex", alignItems: mob ? "flex-end" : "center", justifyContent: "center", zIndex: 300}}>
-      <div style={{background: T.bgCard, border: "1px solid " + T.border, borderRadius: mob ? "12px 12px 0 0" : 4, padding: "1.5rem", width: mob ? "100%" : 480, maxWidth: "100vw", maxHeight: "92vh", overflowY: "auto", fontFamily: "'Georgia',serif", color: T.ink}}>
+      <div style={{background: T.bgCard, border: "1px solid " + T.border, borderRadius: mob ? "12px 12px 0 0" : 4, padding: "1.5rem", width: mob ? "100%" : 500, maxWidth: "100vw", maxHeight: "92vh", overflowY: "auto", fontFamily: "'Georgia',serif", color: T.ink}}>
         <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14}}>
           <h3 style={{margin: 0, fontSize: 17, fontWeight: 400}}>Nuevo gráfico de puntos</h3>
           <button onClick={onCerrar} style={{background: "none", border: "none", cursor: "pointer", fontSize: 22, color: T.inkLt}}>×</button>
         </div>
         <Campo label="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Trenza del puño"/>
-        <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Cómo se teje</div>
-        <div style={{display: "flex", gap: 6, marginBottom: 12}}>
-          <Boton small activo={modo === "plano"} onClick={() => setModo("plano")}>Plano (dos agujas)</Boton>
-          <Boton small activo={modo === "redondo"} onClick={() => setModo("redondo")}>En redondo (circular)</Boton>
+        <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Técnica</div>
+        <div style={{display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap"}}>
+          {TECNICAS.map(t => <Boton key={t.id} small activo={tecnica === t.id} onClick={() => cambiarTecnica(t.id)}>{t.nombre}</Boton>)}
+        </div>
+        <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Cómo se trabaja</div>
+        <div style={{display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap"}}>
+          <Boton small activo={modo === "plano"} onClick={() => setModo("plano")}>{tecnica === "crochet" ? "En filas (con vuelta)" : "Plano (dos agujas)"}</Boton>
+          <Boton small activo={modo === "redondo"} onClick={() => setModo("redondo")}>{tecnica === "crochet" ? "En redondo" : "En redondo (circular)"}</Boton>
         </div>
         <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Punto de partida</div>
         <div style={{display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12}}>
           <Boton small activo={plantilla === ""} onClick={() => setPlantilla("")}>En blanco</Boton>
-          {PLANTILLAS.map(p => <Boton key={p.id} small activo={plantilla === p.id} onClick={() => { setPlantilla(p.id); setAncho(String(p.ancho)); }}>{p.nombre}</Boton>)}
+          {plantillas.map(p => <Boton key={p.id} small activo={plantilla === p.id} onClick={() => { setPlantilla(p.id); setAncho(String(p.ancho)); }}>{p.nombre}</Boton>)}
         </div>
         <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10}}>
-          <Campo label={pl ? "Ancho (se ajusta a múltiplo de " + pl.unidad + ")" : "Puntos (ancho)"} type="number" min="4" max="120" value={ancho} onChange={e => setAncho(e.target.value)}/>
-          {pl ? <div/> : <Campo label="Vueltas (alto)" type="number" min="4" max="120" value={alto} onChange={e => setAlto(e.target.value)}/>}
+          <Campo label={pl ? (tecnica === "crochet" ? "Puntos por fila" : "Ancho (se ajusta a múltiplo de " + pl.unidad + ")") : "Puntos (ancho)"} type="number" min="4" max="120" value={ancho} onChange={e => setAncho(e.target.value)}/>
+          {pl ? <div/> : <Campo label="Filas (alto)" type="number" min="4" max="120" value={alto} onChange={e => setAlto(e.target.value)}/>}
         </div>
         <div style={{display: "flex", gap: 8, justifyContent: "flex-end"}}>
           <Boton onClick={onCerrar}>Cancelar</Boton>
@@ -168,6 +177,7 @@ async function construirPDFPuntos(d) {
   const W = 210, M = 14, PIE = 284, S = 6;
   const GRIS = [154, 150, 144];
   const GRIS2 = [90, 87, 80];
+  const crochet = d.tecnica === "crochet";
   let y = 0;
   const texto = (t, x, yy, tam, negrita, color, opciones) => {
     doc.setFont("helvetica", negrita ? "bold" : "normal");
@@ -193,19 +203,19 @@ async function construirPDFPuntos(d) {
   const asegurar = (alto, titulo) => {
     if (y + alto > PIE - 6) { doc.addPage(); y = encabezado(titulo); }
   };
-  const tit = "Gráfico de puntos";
+  const tit = crochet ? "Gráfico de crochet" : "Gráfico de puntos";
 
   y = encabezado(tit);
   texto(d.nombre, M, y + 1, 17, true);
   y += 8;
-  texto((d.modo === "redondo" ? "Tejido en redondo" : "Tejido plano (dos agujas)") + "  -  " + d.ancho + " puntos x " + d.alto + " vueltas", M, y, 10, false, GRIS2);
+  const como = crochet
+    ? (d.modo === "redondo" ? "Crochet en redondo" : "Crochet en filas (con vuelta)")
+    : (d.modo === "redondo" ? "Tejido en redondo" : "Tejido plano (dos agujas)");
+  texto(como + "  -  " + d.ancho + " puntos x " + d.alto + " vueltas", M, y, 10, false, GRIS2);
   y += 5;
   if (d.repH > 1 || d.repV > 1) { texto("Se repite " + d.repH + " veces a lo ancho y " + d.repV + " veces a lo alto", M, y, 10); y += 5; }
   if (d.prenda) { texto("Prenda: " + d.prenda, M, y, 10); y += 5; }
-  const nota = d.modo === "redondo"
-    ? "Fila 1 = la de abajo. Los puntos se numeran de derecha a izquierda. Todas las vueltas se leen de derecha a izquierda."
-    : "Fila 1 = la de abajo. Los puntos se numeran de derecha a izquierda. Las filas del derecho (impares) se leen de derecha a izquierda y las del revés (pares), de izquierda a derecha.";
-  const ln = doc.splitTextToSize(nota, W - 2 * M);
+  const ln = doc.splitTextToSize(notaLectura(d.tecnica, d.modo), W - 2 * M);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(GRIS2[0], GRIS2[1], GRIS2[2]);
@@ -291,6 +301,8 @@ async function construirPDFPuntos(d) {
 
 // ═══════════════════════ EDITOR ═══════════════════════
 function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
+  const tecnica = grafico.tecnica || "tejido";
+  const crochet = tecnica === "crochet";
   const [nombre, setNombre] = useState(grafico.nombre || "");
   const [etiquetas, setEtiquetas] = useState((grafico.etiquetas || []).join(", "));
   const [modo, setModo] = useState(grafico.modo || "plano");
@@ -302,7 +314,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   const [repV, setRepV] = useState(String(grafico.repV || 1));
   const [notas, setNotas] = useState(grafico.notas || "");
   const [herr, setHerr] = useState("pincel");
-  const [activo, setActivo] = useState("p");
+  const [activo, setActivo] = useState(crochet ? "pb" : "p");
   const [simH, setSimH] = useState(false);
   const [zoom, setZoom] = useState(mob ? 24 : 30);
   const [numeros, setNumeros] = useState(true);
@@ -323,12 +335,10 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   const coordRef = useRef(null);
   const trans = useRef(null);
   const kbRef = useRef(null);
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
 
   const W = dims.ancho;
   const H = dims.alto;
-  const kind = POR_CLAVE_PALETA[activo] || POR_CLAVE_PALETA.p;
+  const kind = POR_CLAVE_PALETA[activo] || POR_CLAVE_PALETA[crochet ? "pb" : "p"];
   const bump = () => { setTick(t => t + 1); setSucio(true); setPdf(null); };
   const avisar = t => { setAviso(t); setTimeout(() => setAviso(""), 3500); };
 
@@ -346,11 +356,11 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   useEffect(() => { pintar(); }, [tick, zoom, dims, numeros, sel, modo]);
 
   useEffect(() => {
-    const id = setTimeout(() => { setInstr(generar(gridRef.current, modo)); }, 200);
+    const id = setTimeout(() => { setInstr(generar(gridRef.current, modo, tecnica)); }, 200);
     return () => clearTimeout(id);
   }, [tick, modo]);
 
-  const leyenda = useMemo(() => leyendaDe(gridRef.current), [tick]);
+  const leyenda = useMemo(() => leyendaDe(gridRef.current, tecnica), [tick]);
 
   useEffect(() => {
     const cont = contRef.current;
@@ -439,7 +449,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   const borrarSel = () => {
     if (!sel) return;
     historial();
-    for (let y = sel.y0; y <= sel.y1; y++) for (let x = sel.x0; x <= sel.x1; x++) gridRef.current[y][x] = 0;
+    for (let y = sel.y0; y <= sel.y1; y++) for (let x = sel.x0; x <= sel.x1; x++) gridRef.current[y][x] = idBase(tecnica);
     bump();
   };
   const cortar = () => { if (!sel) return; setPortap(extraer(sel)); borrarSel(); };
@@ -464,10 +474,10 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   const voltearH = () => { historial(); setSel(null); aplicarGrilla(gridRef.current.map(f => f.slice().reverse().map(espejarId))); };
   const voltearV = () => { historial(); setSel(null); aplicarGrilla(gridRef.current.slice().reverse().map(f => f.slice())); };
   const limpiar = () => {
-    if (!window.confirm("¿Dejar todo el gráfico en derecho?")) return;
+    if (!window.confirm(crochet ? "¿Dejar todo el gráfico en punto bajo?" : "¿Dejar todo el gráfico en derecho?")) return;
     historial();
     setSel(null);
-    aplicarGrilla(crearGrilla(W, H));
+    aplicarGrilla(crearGrilla(W, H, idBase(tecnica)));
   };
   const aplicarTamano = () => {
     const A = clamp(Math.round(num(nuevoAncho)) || 4, 4, 120);
@@ -475,8 +485,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
     historial();
     setSel(null);
     const vieja = gridRef.current;
-    const g = crearGrilla(A, Hh);
-    // se conserva lo dibujado desde la esquina inferior izquierda hacia arriba
+    const g = crearGrilla(A, Hh, idBase(tecnica));
     for (let j = 0; j < Math.min(Hh, vieja.length); j++) {
       for (let x = 0; x < Math.min(A, vieja[0].length); x++) g[Hh - 1 - j][x] = vieja[vieja.length - 1 - j][x];
     }
@@ -589,7 +598,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   const guardar = () => {
     onGuardar({
       id: grafico.id,
-      tecnica: "tejido",
+      tecnica: tecnica,
       nombre: nombre.trim() || "Gráfico sin nombre",
       modo: modo,
       prenda: prenda,
@@ -606,7 +615,8 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
   };
   const volver = () => { if (sucio && !window.confirm("Hay cambios sin guardar. ¿Salir igual?")) return; onVolver(); };
   const textoInstrucciones = () => {
-    let t = (nombre || "Gráfico") + " - " + (modo === "redondo" ? "tejido en redondo" : "tejido plano") + ", " + dims.ancho + " puntos x " + dims.alto + " vueltas\n\n";
+    const como = crochet ? (modo === "redondo" ? "crochet en redondo" : "crochet en filas") : (modo === "redondo" ? "tejido en redondo" : "tejido plano");
+    let t = (nombre || "Gráfico") + " - " + como + ", " + dims.ancho + " puntos x " + dims.alto + " vueltas\n\n";
     instr.filas.forEach(f => { t += f.etiqueta + ": " + f.texto + " (" + f.puntos + " pts)\n"; });
     if (leyenda.length) {
       t += "\nReferencias:\n";
@@ -619,12 +629,12 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
     setGenerando(true);
     try {
       const doc = await construirPDFPuntos({
-        nombre: nombre || "Gráfico", modo: modo, ancho: dims.ancho, alto: dims.alto, grid: gridRef.current,
+        nombre: nombre || "Gráfico", tecnica: tecnica, modo: modo, ancho: dims.ancho, alto: dims.alto, grid: gridRef.current,
         repH: clamp(Math.round(num(repH)) || 1, 1, 50), repV: clamp(Math.round(num(repV)) || 1, 1, 50),
         prenda: prenda, notas: notas, filas: instr.filas, leyenda: leyenda
       });
       const blob = doc.output("blob");
-      const nombreArchivo = "Puntos_" + slug(nombre || "grafico") + ".pdf";
+      const nombreArchivo = (crochet ? "Crochet_" : "Puntos_") + slug(nombre || "grafico") + ".pdf";
       setPdf({blob: blob, file: new File([blob], nombreArchivo, {type: "application/pdf"}), nombre: nombreArchivo, kb: Math.round(blob.size / 1024)});
     } catch (e) {
       console.error("Error generando PDF:", e);
@@ -649,17 +659,20 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
     dibujarGrafico(cv, gridRef.current, {cell: 40, modo: modo, numeros: true});
     const a = document.createElement("a");
     a.href = cv.toDataURL("image/png");
-    a.download = "Puntos_" + slug(nombre || "grafico") + ".png";
+    a.download = (crochet ? "Crochet_" : "Puntos_") + slug(nombre || "grafico") + ".png";
     a.click();
   };
 
   const cursor = herr === "vista" ? "grab" : (herr === "gotero" ? "copy" : "crosshair");
+  const grupos = gruposDe(tecnica);
+  const paleta = paletaDe(tecnica);
 
   return (
     <div>
       <div style={{display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14}}>
         <Boton onClick={volver}>← Volver</Boton>
         <input value={nombre} onChange={e => { setNombre(e.target.value); setSucio(true); }} placeholder="Nombre del gráfico" style={{flex: 1, minWidth: 160, padding: "8px 12px", border: "1px solid " + T.border, borderRadius: 2, fontSize: 15, fontFamily: "inherit"}}/>
+        <span style={{fontSize: 10, padding: "2px 9px", borderRadius: 99, background: crochet ? T.violetLt : T.greenLt, color: crochet ? T.violet : T.green}}>{nombreTecnica(tecnica)}</span>
         {sucio ? <span style={{fontSize: 11, color: T.warn}}>● sin guardar</span> : null}
         <span style={{fontSize: 11, color: estado === "error" ? T.danger : T.inkLt}}>{estado === "saving" ? "☁ Guardando…" : (estado === "error" ? "⚠ Error al guardar" : "")}</span>
         <Boton primario onClick={guardar}>Guardar gráfico</Boton>
@@ -681,7 +694,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
             <div style={{display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8}}>
               <span style={{display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: T.inkMid}}>Punto activo <Simbolo ids={kind.ids} size={20}/> <strong>{kind.nombre}</strong></span>
               <Sep/>
-              <Boton small activo={simH} onClick={() => setSimH(!simH)} title="Dibuja también el reflejo izquierda-derecha (con los puntos espejados)">Simetría ↔</Boton>
+              <Boton small activo={simH} onClick={() => setSimH(!simH)} title="Dibuja también el reflejo izquierda-derecha">Simetría ↔</Boton>
               {herr === "seleccion" || sel ? (
                 <span style={{display: "inline-flex", gap: 5, flexWrap: "wrap", alignItems: "center", padding: "3px 6px", background: T.bg, borderRadius: 4}}>
                   <Boton small onClick={copiar} disabled={!sel}>Copiar</Boton>
@@ -714,12 +727,12 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
                 style={{display: "block", cursor: cursor, touchAction: herr === "vista" ? "auto" : "none"}}/>
             </div>
             <div style={{fontSize: 10, color: T.inkLt, marginTop: 6, lineHeight: 1.5}}>
-              Fila 1 abajo; puntos numerados de derecha a izquierda. {modo === "redondo" ? "Todas las vueltas se leen de derecha a izquierda." : "Filas impares (derecho) a la derecha del gráfico, de derecha a izquierda; filas pares (revés) a la izquierda, de izquierda a derecha."}
+              {notaLectura(tecnica, modo)}
               {" "}Atajos: B pincel · L línea · R rectángulo · G rellenar · I gotero · S selección · H mover vista · Ctrl+Z/Y/C/X/V · Ctrl+rueda para el zoom. En el celular usá ✋ para desplazarte.
             </div>
           </Tarjeta>
 
-          <Tarjeta titulo={"Instrucciones escritas (" + instr.filas.length + " " + (modo === "redondo" ? "vueltas" : "filas") + ")"}>
+          <Tarjeta titulo={"Instrucciones escritas (" + instr.filas.filter(f => f.n > 0).length + " " + (modo === "redondo" ? "vueltas" : "filas") + ")"}>
             {instr.avisos.length > 0 ? (
               <div style={{background: T.warnLt, border: "1px solid " + T.warn, borderRadius: 2, padding: "8px 10px", marginBottom: 10, fontSize: 11, color: T.warn, lineHeight: 1.5}}>
                 <strong>Para revisar:</strong>
@@ -729,7 +742,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
             ) : null}
             <div style={{maxHeight: 320, overflowY: "auto", border: "1px solid " + T.borderLt, borderRadius: 2}}>
               {instr.filas.map((f, i) => (
-                <div key={f.n} style={{display: "flex", gap: 10, padding: "6px 10px", background: i % 2 === 0 ? T.bgCard : T.bg, fontSize: 12, borderBottom: "1px solid " + T.borderLt}}>
+                <div key={f.n + "-" + i} style={{display: "flex", gap: 10, padding: "6px 10px", background: i % 2 === 0 ? T.bgCard : T.bg, fontSize: 12, borderBottom: "1px solid " + T.borderLt}}>
                   <strong style={{minWidth: 96, whiteSpace: "nowrap"}}>{f.etiqueta}</strong>
                   <span style={{flex: 1}}>{f.texto}</span>
                   <span style={{color: T.inkLt, whiteSpace: "nowrap"}}>{f.puntos} pts</span>
@@ -744,9 +757,9 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
 
         {/* ── Derecha ── */}
         <div>
-          <Tarjeta titulo="Puntos">
-            {GRUPOS.map(g => {
-              const items = PALETA.filter(p => p.grupo === g);
+          <Tarjeta titulo={crochet ? "Puntos de crochet" : "Puntos"}>
+            {grupos.map(g => {
+              const items = paleta.filter(p => p.grupo === g);
               if (items.length === 0) return null;
               return (
                 <div key={g} style={{marginBottom: 10}}>
@@ -766,13 +779,17 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
                 </div>
               );
             })}
-            <div style={{fontSize: 10, color: T.inkLt, lineHeight: 1.5}}>Las trenzas ocupan varios casilleros y se colocan con un clic del pincel. Usá "Sin punto" para alinear el gráfico cuando hay disminuciones.</div>
+            <div style={{fontSize: 10, color: T.inkLt, lineHeight: 1.5}}>
+              {crochet
+                ? "Las cadenetas de giro van donde se empieza a trabajar cada fila: a la derecha en las filas impares y a la izquierda en las pares. Usá \"Sin punto\" para alinear el gráfico."
+                : "Las trenzas ocupan varios casilleros y se colocan con un clic del pincel. Usá \"Sin punto\" para alinear el gráfico cuando hay disminuciones."}
+            </div>
           </Tarjeta>
 
           <Tarjeta titulo="Datos del gráfico">
-            <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Cómo se teje</div>
+            <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>Cómo se trabaja</div>
             <div style={{display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap"}}>
-              <Boton small activo={modo === "plano"} onClick={() => { setModo("plano"); setSucio(true); setPdf(null); }}>Plano</Boton>
+              <Boton small activo={modo === "plano"} onClick={() => { setModo("plano"); setSucio(true); setPdf(null); }}>{crochet ? "En filas" : "Plano"}</Boton>
               <Boton small activo={modo === "redondo"} onClick={() => { setModo("redondo"); setSucio(true); setPdf(null); }}>En redondo</Boton>
             </div>
             <div style={{display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end"}}>
@@ -792,7 +809,7 @@ function Editor({ grafico, prendas, mob, estado, onGuardar, onVolver }) {
                 {prendas.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
-            <Campo label="Notas" value={notas} onChange={e => { setNotas(e.target.value); setSucio(true); }} placeholder="Ej: tejer con agujas de 4 mm"/>
+            <Campo label="Notas" value={notas} onChange={e => { setNotas(e.target.value); setSucio(true); }} placeholder={crochet ? "Ej: aguja de 3,5 mm" : "Ej: tejer con agujas de 4 mm"}/>
           </Tarjeta>
 
           <Tarjeta titulo="Leyenda">
@@ -834,6 +851,7 @@ export default function Puntos({ prendas, mob, onModo }) {
   const [editando, setEditando] = useState(null);
   const [busqueda, setBusqueda] = useState("");
   const [filtroTag, setFiltroTag] = useState("");
+  const [filtroTec, setFiltroTec] = useState("");
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
 
   useEffect(() => {
@@ -862,7 +880,7 @@ export default function Puntos({ prendas, mob, onModo }) {
   const cabecera = (
     <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, paddingBottom: 10, borderBottom: "1px solid " + T.borderLt, gap: 10, flexWrap: "wrap"}}>
       <div style={{display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap"}}>
-        <h2 style={{margin: 0, fontSize: 13, fontWeight: 500, letterSpacing: "0.1em", textTransform: "uppercase", color: T.inkMid}}>Puntos y calados</h2>
+        <h2 style={{margin: 0, fontSize: 13, fontWeight: 500, letterSpacing: "0.1em", textTransform: "uppercase", color: T.inkMid}}>Puntos y crochet</h2>
         {onModo ? <TabsModo modo="puntos" onModo={onModo}/> : null}
       </div>
       <div style={{display: "flex", gap: 8, alignItems: "center"}}>
@@ -890,7 +908,7 @@ export default function Puntos({ prendas, mob, onModo }) {
   const crear = r => {
     const grid = r.grid;
     setEditando({
-      id: Date.now(), tecnica: "tejido", nombre: r.nombre, modo: r.modo, prenda: "", etiquetas: [],
+      id: Date.now(), tecnica: r.tecnica || "tejido", nombre: r.nombre, modo: r.modo, prenda: "", etiquetas: [],
       ancho: grid[0].length, alto: grid.length, celdas: codificar(grid), repH: 1, repV: 1, notas: ""
     });
     setNuevoAbierto(false);
@@ -915,7 +933,9 @@ export default function Puntos({ prendas, mob, onModo }) {
 
   const q = busqueda.trim().toLowerCase();
   const visibles = data.graficos
-    .filter(g => (!filtroTag || (g.etiquetas || []).includes(filtroTag)) && (!q || [g.nombre, g.prenda, (g.etiquetas || []).join(" ")].join(" ").toLowerCase().includes(q)))
+    .filter(g => (!filtroTag || (g.etiquetas || []).includes(filtroTag))
+      && (!filtroTec || (g.tecnica || "tejido") === filtroTec)
+      && (!q || [g.nombre, g.prenda, (g.etiquetas || []).join(" ")].join(" ").toLowerCase().includes(q)))
     .slice()
     .sort((a, b) => String(b.actualizado || "").localeCompare(String(a.actualizado || "")));
 
@@ -926,13 +946,15 @@ export default function Puntos({ prendas, mob, onModo }) {
         <div style={{textAlign: "center", padding: "3rem 1.5rem", color: T.inkLt}}>
           <div style={{fontSize: 40, marginBottom: 12, opacity: 0.35}}>🧶</div>
           <div style={{fontSize: 15, fontWeight: 500, color: T.inkMid, marginBottom: 6}}>Todavía no hay gráficos de puntos</div>
-          <div style={{fontSize: 13, maxWidth: 400, margin: "0 auto 18px"}}>Diseñá puntos con símbolos (derecho, revés, hebras, disminuciones, trenzas) y obtené las instrucciones escritas fila por fila.</div>
+          <div style={{fontSize: 13, maxWidth: 400, margin: "0 auto 18px"}}>Diseñá puntos de tejido o crochet con símbolos y obtené las instrucciones escritas fila por fila.</div>
           <Boton primario onClick={() => setNuevoAbierto(true)}>+ Crear el primer gráfico</Boton>
         </div>
       ) : (
         <div style={{display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 14}}>
           <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder={"Buscar entre " + data.graficos.length + " gráficos…"} style={{flex: 1, minWidth: 180, maxWidth: 320, padding: "8px 12px", border: "1px solid " + T.border, borderRadius: 2, fontSize: 13, fontFamily: "inherit"}}/>
-          {todasTags.length > 0 ? <Boton small activo={filtroTag === ""} onClick={() => setFiltroTag("")}>Todos</Boton> : null}
+          <Boton small activo={filtroTec === ""} onClick={() => setFiltroTec("")}>Todas las técnicas</Boton>
+          <Boton small activo={filtroTec === "tejido"} onClick={() => setFiltroTec(filtroTec === "tejido" ? "" : "tejido")}>Tejido</Boton>
+          <Boton small activo={filtroTec === "crochet"} onClick={() => setFiltroTec(filtroTec === "crochet" ? "" : "crochet")}>Crochet</Boton>
           {todasTags.map(t => <Boton key={t} small activo={filtroTag === t} onClick={() => setFiltroTag(filtroTag === t ? "" : t)}>{t}</Boton>)}
         </div>
       )}
@@ -944,9 +966,12 @@ export default function Puntos({ prendas, mob, onModo }) {
             <div style={{height: 116, display: "flex", alignItems: "center", justifyContent: "center", background: T.bg, borderRadius: 2, marginBottom: 10}}>
               <Miniatura g={g}/>
             </div>
-            <div style={{fontSize: 14, fontWeight: 500, marginBottom: 2}}>{g.nombre}</div>
+            <div style={{display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6, marginBottom: 2}}>
+              <div style={{fontSize: 14, fontWeight: 500}}>{g.nombre}</div>
+              <span style={{fontSize: 10, padding: "1px 8px", borderRadius: 99, background: g.tecnica === "crochet" ? T.violetLt : T.greenLt, color: g.tecnica === "crochet" ? T.violet : T.green, whiteSpace: "nowrap"}}>{nombreTecnica(g.tecnica)}</span>
+            </div>
             <div style={{fontSize: 11, color: T.inkMid, marginBottom: 6}}>
-              {g.ancho}×{g.alto} · {g.modo === "redondo" ? "en redondo" : "plano"}{g.prenda ? " · " + g.prenda : ""}
+              {g.ancho}×{g.alto} · {g.modo === "redondo" ? "en redondo" : (g.tecnica === "crochet" ? "en filas" : "plano")}{g.prenda ? " · " + g.prenda : ""}
             </div>
             {(g.etiquetas || []).length > 0 ? (
               <div style={{display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 8}}>
