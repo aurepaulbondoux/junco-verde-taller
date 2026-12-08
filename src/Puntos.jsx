@@ -106,7 +106,7 @@ function Miniatura({ g }) {
 }
 
 export function TabsModo({ modo, onModo }) {
-  const tabs = [{id: "color", l: "🎨 Colorwork"}, {id: "puntos", l: "🧶 Puntos"}];
+  const tabs = [{id: "color", l: "🎨 Colorwork"}, {id: "puntos", l: "🧶 Puntos"}, {id: "bordados", l: "🪡 Bordados"}];
   return (
     <div style={{display: "flex", gap: 4}}>
       {tabs.map(t => (
