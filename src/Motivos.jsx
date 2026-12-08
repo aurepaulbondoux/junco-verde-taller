@@ -3,6 +3,7 @@ import { dbGet, dbSet } from "./supabase.js";
 import ImportarImagen from "./ImportarImagen.jsx";
 import VistaPrenda from "./VistaPrenda.jsx";
 import Puntos, { TabsModo } from "./Puntos.jsx";
+import Bordados from "./Bordados.jsx";
 
 // ═══════════════════════ CONSTANTES Y UTILIDADES ═══════════════════════
 const T = {bg:"#faf7f2",bgCard:"#fff",bgMuted:"#f0ebe2",bgDeep:"#e6dfd4",ink:"#1e1c18",inkMid:"#5a5750",inkLt:"#9a9690",border:"#ddd8cf",borderLt:"#eae5dc",green:"#3d5a3e",greenLt:"#e8f0e8",tierra:"#8b6f47",danger:"#b03a2e",dangerLt:"#fdf0ee",warn:"#916a00",warnLt:"#fef8e6",ok:"#2d6a4f",okLt:"#e8f5ee",info:"#2c5f8a",infoLt:"#eaf2f8",violet:"#5b3f7a",violetLt:"#f2eef8"};
@@ -1283,6 +1284,7 @@ function Editor({ motivo, paleta, lanas, prendas, mob, estado, onGuardar, onVolv
 export default function Motivos({ lanas, prendas, mob }) {
   const [modo, setModo] = useState("color");
   if (modo === "puntos") return <Puntos mob={mob} prendas={prendas} onModo={setModo}/>;
+  if (modo === "bordados") return <Bordados mob={mob} prendas={prendas} onModo={setModo}/>;
   return <MotivosColor lanas={lanas} prendas={prendas} mob={mob} onModo={setModo}/>;
 }
 
