@@ -28,6 +28,7 @@ const HERR = [
   {id: "borrar", icono: "🧽", nombre: "Borrar", tecla: "E"},
   {id: "balde", icono: "🪣", nombre: "Rellenar", tecla: "G"},
   {id: "gotero", icono: "💧", nombre: "Gotero", tecla: "I"},
+  {id: "seleccion", icono: "⬚", nombre: "Selección", tecla: "S"},
   {id: "vista", icono: "✋", nombre: "Mover vista", tecla: "H"}
 ];
 const TIPO_HERR = {cruz: CRUZ, mediaD: MEDIA_D, mediaI: MEDIA_I, nudo: NUDO};
@@ -545,6 +546,110 @@ function Editor({ bordado, hilos, prendas, mob, estado, onGuardar, onVolver, onA
     bump();
   };
 
+  // ── selección, copiar y pegar ──
+  const [sel, setSel] = useState(null);
+  const [portap, setPortap] = useState(null);
+  const selDrag = useRef(null);
+  const selAccRef = useRef(null);
+  const lineasDentro = r => lineasRef.current.filter(s =>
+    s[0] >= r.x0 && s[2] >= r.x0 && s[0] <= r.x1 + 1 && s[2] <= r.x1 + 1 &&
+    s[1] >= r.y0 && s[3] >= r.y0 && s[1] <= r.y1 + 1 && s[3] <= r.y1 + 1);
+  const copiar = () => {
+    if (!sel) return;
+    const celdas = [];
+    for (let y = sel.y0; y <= sel.y1; y++) celdas.push(gridRef.current[y].slice(sel.x0, sel.x1 + 1));
+    const ls = lineasDentro(sel).map(s => [s[0] - sel.x0, s[1] - sel.y0, s[2] - sel.x0, s[3] - sel.y0, s[4]]);
+    setPortap({celdas: celdas, lineas: ls});
+    avisar("Copiado: " + (sel.x1 - sel.x0 + 1) + "×" + (sel.y1 - sel.y0 + 1) + " casilleros.");
+  };
+  const borrarSel = () => {
+    if (!sel) return;
+    historial();
+    for (let y = sel.y0; y <= sel.y1; y++) for (let x = sel.x0; x <= sel.x1; x++) gridRef.current[y][x] = 0;
+    const fuera = lineasDentro(sel);
+    lineasRef.current = lineasRef.current.filter(s => fuera.indexOf(s) < 0);
+    bump();
+  };
+  const cortar = () => { if (!sel) return; copiar(); borrarSel(); };
+  const pegar = () => {
+    if (!portap) { avisar("No hay nada copiado."); return; }
+    historial();
+    const ox = sel ? sel.x0 : 0, oy = sel ? sel.y0 : 0;
+    const g = gridRef.current;
+    portap.celdas.forEach((fila, j) => fila.forEach((v, i) => {
+      const x = ox + i, y = oy + j;
+      if (v && y >= 0 && x >= 0 && y < g.length && x < g[0].length) g[y][x] = v;
+    }));
+    portap.lineas.forEach(s => {
+      const n = [s[0] + ox, s[1] + oy, s[2] + ox, s[3] + oy, s[4]];
+      if (n[0] <= W && n[2] <= W && n[1] <= H && n[3] <= H) lineasRef.current.push(n);
+    });
+    setSel({x0: ox, y0: oy, x1: Math.min(W - 1, ox + portap.celdas[0].length - 1), y1: Math.min(H - 1, oy + portap.celdas.length - 1)});
+    setHerr("seleccion");
+    bump();
+  };
+  const voltearSel = () => {
+    if (!sel) return;
+    historial();
+    const g = gridRef.current;
+    for (let y = sel.y0; y <= sel.y1; y++) {
+      const fila = g[y].slice(sel.x0, sel.x1 + 1).reverse().map(espejarCelda);
+      for (let i = 0; i < fila.length; i++) g[y][sel.x0 + i] = fila[i];
+    }
+    const dentroL = lineasDentro(sel);
+    const suma = sel.x0 + sel.x1 + 1;
+    lineasRef.current = lineasRef.current.map(s => (dentroL.indexOf(s) >= 0 ? [suma - s[0], s[1], suma - s[2], s[3], s[4]] : s));
+    bump();
+  };
+  const selTodo = () => { setSel({x0: 0, y0: 0, x1: W - 1, y1: H - 1}); setHerr("seleccion"); };
+  selAccRef.current = {copiar: copiar, cortar: cortar, pegar: pegar, borrarSel: borrarSel, selTodo: selTodo, haySel: !!sel};
+
+  // arrastrar para seleccionar (se atiende antes que el lienzo y solo con la herramienta Selección)
+  const selDown = e => {
+    if (herr !== "seleccion") return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.stopPropagation();
+    try { canvasRef.current.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+    const p = celdaEn(e);
+    selDrag.current = {x0: p[0], y0: p[1]};
+    setSel({x0: p[0], y0: p[1], x1: p[0], y1: p[1]});
+  };
+  const selMove = e => {
+    if (herr !== "seleccion" || !selDrag.current) return;
+    e.stopPropagation();
+    const p = celdaEn(e);
+    const d0 = selDrag.current;
+    setSel({x0: Math.min(d0.x0, p[0]), y0: Math.min(d0.y0, p[1]), x1: Math.max(d0.x0, p[0]), y1: Math.max(d0.y0, p[1])});
+  };
+  const selUp = e => {
+    if (herr !== "seleccion") return;
+    e.stopPropagation();
+    selDrag.current = null;
+  };
+  useEffect(() => {
+    const fn = e => {
+      const t = e.target;
+      const tag = t && t.tagName ? t.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      const a = selAccRef.current;
+      if (!a) return;
+      const k = e.key;
+      if (e.ctrlKey || e.metaKey) {
+        const kl = k.toLowerCase();
+        if (kl === "c") { e.preventDefault(); a.copiar(); }
+        else if (kl === "x") { e.preventDefault(); a.cortar(); }
+        else if (kl === "v") { e.preventDefault(); a.pegar(); }
+        else if (kl === "a") { e.preventDefault(); a.selTodo(); }
+        return;
+      }
+      if (k === "s" || k === "S") setHerr("seleccion");
+      else if ((k === "Delete" || k === "Backspace") && a.haySel) { e.preventDefault(); a.borrarSel(); }
+      else if (k === "Escape") setSel(null);
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, []);
+
   // ── acciones sobre todo el bordado ──
   const voltearH = () => {
     historial();
@@ -757,7 +862,21 @@ function Editor({ bordado, hilos, prendas, mob, estado, onGuardar, onVolver, onA
               <Boton small activo={numeros} onClick={() => setNumeros(!numeros)} title="Numeración">123</Boton>
               <span ref={coordRef} style={{fontSize: 11, color: T.inkLt, marginLeft: "auto"}}></span>
             </div>
-            <div ref={contRef} style={{overflow: "auto", maxHeight: mob ? "55vh" : "68vh", border: "1px solid " + T.border, background: "#f4f1ea"}}>
+            {herr === "seleccion" ? (
+              <div style={{display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8, padding: "6px 8px", background: T.bg, borderRadius: 4}}>
+                <Boton small onClick={copiar} disabled={!sel}>Copiar</Boton>
+                <Boton small onClick={cortar} disabled={!sel}>Cortar</Boton>
+                <Boton small onClick={pegar} disabled={!portap}>Pegar</Boton>
+                <Boton small onClick={borrarSel} disabled={!sel}>Borrar</Boton>
+                <Boton small onClick={voltearSel} disabled={!sel}>Voltear ↔</Boton>
+                <Boton small onClick={selTodo}>Todo</Boton>
+                <span style={{fontSize: 10, color: T.inkLt}}>{sel ? (sel.x1 - sel.x0 + 1) + "×" + (sel.y1 - sel.y0 + 1) + " casilleros. Pegar lo coloca desde la esquina superior izquierda de la selección." : "Arrastrá sobre el bordado para seleccionar."}</span>
+              </div>
+            ) : null}
+            <div ref={contRef} onPointerDownCapture={selDown} onPointerMoveCapture={selMove} onPointerUpCapture={selUp} onPointerCancelCapture={selUp} style={{overflow: "auto", maxHeight: mob ? "55vh" : "68vh", border: "1px solid " + T.border, background: "#f4f1ea", position: "relative"}}>
+              {sel && herr === "seleccion" ? (
+                <div style={{position: "absolute", left: geo.mL + sel.x0 * geo.cw, top: geo.mT + sel.y0 * geo.ch, width: (sel.x1 - sel.x0 + 1) * geo.cw, height: (sel.y1 - sel.y0 + 1) * geo.ch, border: "2px dashed #1e1c18", boxShadow: "0 0 0 1px #fff", boxSizing: "border-box", pointerEvents: "none", zIndex: 2}}/>
+              ) : null}
               <canvas ref={canvasRef} onPointerDown={alBajar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar}
                 style={{display: "block", cursor: cursor, touchAction: herr === "vista" ? "auto" : "none"}}/>
             </div>
