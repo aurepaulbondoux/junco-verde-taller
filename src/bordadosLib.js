@@ -1,10 +1,15 @@
-// Biblioteca de bordados: puntos sobre grilla (cruz, media cruz, nudo francés), punto atrás,
-// símbolos por hilo, dibujo del gráfico y estimación de hilo.
+// Biblioteca de bordados: puntos sobre grilla (cruz, media cruz, nudo francés, relleno, margarita, festón, cadeneta),
+// punto atrás, símbolos por hilo, dibujo del gráfico y estimación de hilo.
 
 export const CRUZ = 1;
 export const MEDIA_D = 2; // media cruz "/"
 export const MEDIA_I = 3; // media cruz "\"
 export const NUDO = 4;
+export const RELLENO = 5; // casillero relleno (punto de relleno)
+export const MARGARITA = 6; // 6 a 13: pétalo de margarita, en 8 direcciones (N, NE, E, SE, S, SO, O, NO)
+export const FESTON = 14; // 14 a 17: festón, con los dientes hacia arriba, derecha, abajo o izquierda
+export const CADENETA = 18; // 18 y 19: cadeneta horizontal o vertical
+export const MAX_TIPO = 19;
 export const MAX_COLORES = 24;
 
 // Cada casillero guarda un número: tipo * 32 + número de color (1 a 31). 0 = vacío.
@@ -20,13 +25,23 @@ export const decodificar = (filas, ancho, alto) => {
     const r = [];
     for (let x = 0; x < ancho; x++) {
       const v = parseInt(fila.substr(x * 2, 2), 36);
-      const ok = !isNaN(v) && v >= 0 && tipoDe(v) <= 4 && (v === 0 || colorDe(v) > 0);
+      const ok = !isNaN(v) && v >= 0 && tipoDe(v) <= MAX_TIPO && (v === 0 || colorDe(v) > 0);
       r.push(ok ? v : 0);
     }
     g.push(r);
   }
   return g;
 };
+
+// Punto espejado horizontalmente (para voltear)
+export function espejarH(v) {
+  const t = tipoDe(v);
+  if (t === MEDIA_D) return celda(MEDIA_I, colorDe(v));
+  if (t === MEDIA_I) return celda(MEDIA_D, colorDe(v));
+  if (t >= MARGARITA && t < MARGARITA + 8) return celda(MARGARITA + ((8 - (t - MARGARITA)) % 8), colorDe(v));
+  if (t >= FESTON && t < FESTON + 4) { const d = t - FESTON; return celda(FESTON + (d % 2 === 1 ? 4 - d : d), colorDe(v)); }
+  return v;
+}
 
 // ═══════════════════════ SÍMBOLOS ═══════════════════════
 const LETRAS = ["A", "B", "C", "D", "E", "F", "H", "K", "M", "N", "R", "S"];
@@ -67,7 +82,87 @@ function tinte(hex, a) {
 }
 function linea(ctx, x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
 
+// Dibuja trazos con un borde oscuro suave debajo (para que se vean los hilos claros)
+function pintarTrazos(ctx, trazos, color, lw, soloTinta) {
+  if (soloTinta) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, lw * 0.7);
+    trazos.forEach(t => { linea(ctx, t[0], t[1], t[2], t[3]); });
+    return;
+  }
+  ctx.strokeStyle = "rgba(0,0,0,0.28)";
+  ctx.lineWidth = lw + 1.6;
+  trazos.forEach(t => { linea(ctx, t[0], t[1], t[2], t[3]); });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  trazos.forEach(t => { linea(ctx, t[0], t[1], t[2], t[3]); });
+}
+
+// Relleno, margarita, festón y cadeneta. Con soloTinta = true se dibuja el contorno en color oscuro (vista de símbolos).
+function trazoNuevo(ctx, tipo, x, y, w, h, color, soloTinta) {
+  const s = Math.min(w, h);
+  const lw = Math.max(1.6, s * 0.16);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (tipo === RELLENO) {
+    if (!soloTinta) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.strokeStyle = "rgba(0,0,0,0.25)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
+    ctx.strokeStyle = soloTinta ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.4)";
+    ctx.lineWidth = Math.max(1, s * 0.06);
+    for (let i = 1; i <= 3; i++) { const f = i / 4; linea(ctx, x + w * f, y + 1, x + 1, y + h * f); }
+    return;
+  }
+  if (tipo >= MARGARITA && tipo < MARGARITA + 8) {
+    const ang = ((tipo - MARGARITA) * 45 - 90) * Math.PI / 180;
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.2, 0, s * 0.3, s * 0.15, 0, 0, Math.PI * 2);
+    if (!soloTinta) { ctx.fillStyle = color; ctx.fill(); }
+    ctx.strokeStyle = soloTinta ? color : "rgba(0,0,0,0.4)";
+    ctx.lineWidth = Math.max(1, s * 0.07);
+    ctx.stroke();
+    ctx.strokeStyle = soloTinta ? color : "rgba(0,0,0,0.5)";
+    linea(ctx, s * 0.5, 0, s * 0.62, 0);
+    ctx.restore();
+    return;
+  }
+  if (tipo >= FESTON && tipo < FESTON + 4) {
+    const d = tipo - FESTON;
+    let trazos;
+    if (d === 0) trazos = [[x + w * 0.12, y + h * 0.85, x + w * 0.88, y + h * 0.85], [x + w * 0.5, y + h * 0.85, x + w * 0.5, y + h * 0.18]];
+    else if (d === 1) trazos = [[x + w * 0.15, y + h * 0.12, x + w * 0.15, y + h * 0.88], [x + w * 0.15, y + h * 0.5, x + w * 0.82, y + h * 0.5]];
+    else if (d === 2) trazos = [[x + w * 0.12, y + h * 0.15, x + w * 0.88, y + h * 0.15], [x + w * 0.5, y + h * 0.15, x + w * 0.5, y + h * 0.82]];
+    else trazos = [[x + w * 0.85, y + h * 0.12, x + w * 0.85, y + h * 0.88], [x + w * 0.85, y + h * 0.5, x + w * 0.18, y + h * 0.5]];
+    pintarTrazos(ctx, trazos, color, lw, soloTinta);
+    return;
+  }
+  // cadeneta
+  const horizontal = tipo === CADENETA;
+  const rx = horizontal ? w * 0.42 : w * 0.2;
+  const ry = horizontal ? h * 0.2 : h * 0.42;
+  if (!soloTinta) {
+    ctx.strokeStyle = "rgba(0,0,0,0.28)";
+    ctx.lineWidth = lw + 1.6;
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + h / 2, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = soloTinta ? Math.max(1, lw * 0.7) : lw;
+  ctx.beginPath();
+  ctx.ellipse(x + w / 2, y + h / 2, rx, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
 function trazoPunto(ctx, tipo, x, y, w, h, color) {
+  if (tipo >= RELLENO) { trazoNuevo(ctx, tipo, x, y, w, h, color, false); return; }
   const lw = Math.max(1.6, Math.min(w, h) * 0.2);
   ctx.lineCap = "round";
   const tramos = [];
@@ -140,6 +235,11 @@ export function dibujarBordado(canvas, d, o) {
       const col = hex(c - 1);
       if (vista === "color") { trazoPunto(ctx, tipo, px, py, cw, ch, col); continue; }
       if (vista === "ambos") { ctx.fillStyle = tinte(col, 0.3); ctx.fillRect(px + 1, py + 1, cw - 1, ch - 1); }
+      if (tipo >= RELLENO) {
+        trazoNuevo(ctx, tipo, px, py, cw, ch, "#1e1c18", true);
+        simbolo(ctx, c - 1, px + cw * 0.26, py + ch * 0.26, Math.min(cw, ch) * 0.17, "#1e1c18");
+        continue;
+      }
       const r = Math.min(cw, ch) * (tipo === CRUZ ? 0.3 : 0.24);
       simbolo(ctx, c - 1, px + cw / 2, py + ch / 2, r, "#1e1c18");
       if (tipo === MEDIA_D) { ctx.strokeStyle = "#1e1c18"; ctx.lineWidth = 1; linea(ctx, px + cw * 0.12, py + ch * 0.88, px + cw * 0.88, py + ch * 0.12); }
@@ -187,10 +287,11 @@ export function dibujarBordado(canvas, d, o) {
 }
 
 // ═══════════════════════ CONTEO Y ESTIMACIÓN DE HILO ═══════════════════════
-// Devuelve, para cada color, cuántos puntos hay y cuánto punto atrás (en unidades de ancho de casillero)
+// Devuelve, para cada color, cuántos puntos hay y cuánto punto atrás (en unidades de ancho de casillero).
+// "otros" suma el relleno, las margaritas, los festones y las cadenetas.
 export function contar(grid, lineas, nColores, aspecto) {
   const res = [];
-  for (let i = 0; i < nColores; i++) res.push({cruz: 0, media: 0, nudo: 0, atras: 0});
+  for (let i = 0; i < nColores; i++) res.push({cruz: 0, media: 0, nudo: 0, atras: 0, relleno: 0, margarita: 0, feston: 0, cadeneta: 0, otros: 0});
   grid.forEach(f => f.forEach(v => {
     if (!v) return;
     const r = res[colorDe(v) - 1];
@@ -198,7 +299,11 @@ export function contar(grid, lineas, nColores, aspecto) {
     const t = tipoDe(v);
     if (t === CRUZ) r.cruz++;
     else if (t === NUDO) r.nudo++;
-    else r.media++;
+    else if (t === MEDIA_D || t === MEDIA_I) r.media++;
+    else if (t === RELLENO) { r.relleno++; r.otros++; }
+    else if (t >= MARGARITA && t < FESTON) { r.margarita++; r.otros++; }
+    else if (t >= FESTON && t < CADENETA) { r.feston++; r.otros++; }
+    else if (t >= CADENETA) { r.cadeneta++; r.otros++; }
   }));
   (lineas || []).forEach(s => {
     const r = res[s[4] - 1];
@@ -211,7 +316,7 @@ export function contar(grid, lineas, nColores, aspecto) {
 
 // cfg: { hebras, hebrasAtras, madeja (metros), hebrasMadeja }
 export function consumo(c, cellMm, cfg) {
-  const mm = (c.cruz * 5.5 + c.media * 2.8 + c.nudo * 7) * cellMm;
+  const mm = (c.cruz * 5.5 + c.media * 2.8 + c.nudo * 7 + (c.relleno || 0) * 6 + (c.margarita || 0) * 3.6 + (c.feston || 0) * 3.4 + (c.cadeneta || 0) * 3.2) * cellMm;
   const mmAtras = c.atras * 2.2 * cellMm;
   const heb = Math.max(1, Number(cfg.hebras) || 2);
   const hebA = Math.max(1, Number(cfg.hebrasAtras) || 1);
