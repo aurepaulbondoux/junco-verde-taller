@@ -43,6 +43,10 @@ const textoPunto = (cu, cellMm) => {
   if (cu.cruz) partes.push(cu.cruz + " cruces");
   if (cu.media) partes.push(cu.media + " medias");
   if (cu.nudo) partes.push(cu.nudo + " nudos");
+  if (cu.relleno) partes.push(cu.relleno + " de relleno");
+  if (cu.margarita) partes.push(cu.margarita + " pétalos");
+  if (cu.feston) partes.push(cu.feston + " de festón");
+  if (cu.cadeneta) partes.push(cu.cadeneta + " de cadeneta");
   if (cu.atras > 0) partes.push("punto atrás " + (cu.atras * cellMm / 10).toFixed(0) + " cm");
   return partes.join(", ");
 };
@@ -299,7 +303,7 @@ async function construirPDFBordado(d) {
   y += 3;
   d.hilos.forEach((h, i) => {
     const cu = d.cuentas[i];
-    if (!cu || (cu.cruz + cu.media + cu.nudo === 0 && cu.atras === 0)) return;
+    if (!cu || (cu.cruz + cu.media + cu.nudo + (cu.otros || 0) === 0 && cu.atras === 0)) return;
     asegurar(10, tit);
     const cs = 40;
     const sc = document.createElement("canvas");
@@ -437,7 +441,25 @@ function Editor({ bordado, hilos, prendas, mob, estado, onGuardar, onVolver, onA
   const rehacer = () => { const h = histRef.current; if (!h.futuro.length) return; h.pasado.push(instantanea()); restaurar(h.futuro.pop()); };
 
   // ── edición ──
-  const valorHerr = () => (herr === "borrar" ? 0 : celda(TIPO_HERR[herr], activo));
+  // ── puntos nuevos: relleno, margarita, festón y cadeneta ──
+  const [dir, setDir] = useState(0);
+  const T_RELLENO = 5, T_MARGARITA = 6, T_FESTON = 14, T_CADENETA = 18;
+  const espejarCelda = v => {
+    const t = tipoDe(v);
+    if (t === MEDIA_D) return celda(MEDIA_I, colorDe(v));
+    if (t === MEDIA_I) return celda(MEDIA_D, colorDe(v));
+    if (t >= T_MARGARITA && t < T_MARGARITA + 8) return celda(T_MARGARITA + ((8 - (t - T_MARGARITA)) % 8), colorDe(v));
+    if (t >= T_FESTON && t < T_FESTON + 4) { const d1 = t - T_FESTON; return celda(T_FESTON + (d1 % 2 === 1 ? 4 - d1 : d1), colorDe(v)); }
+    return v;
+  };
+  const valorHerr = () => {
+    if (herr === "borrar") return 0;
+    if (herr === "relleno") return celda(T_RELLENO, activo);
+    if (herr === "margarita") return celda(T_MARGARITA + (dir % 8), activo);
+    if (herr === "feston") return celda(T_FESTON + (dir % 4), activo);
+    if (herr === "cadeneta") return celda(T_CADENETA + (dir % 2), activo);
+    return celda(TIPO_HERR[herr], activo);
+  };
   const ponerCelda = (x, y, v) => { const g = gridRef.current; if (y >= 0 && x >= 0 && y < g.length && x < g[0].length) g[y][x] = v; };
   const rellenar = (x, y) => {
     const g = gridRef.current;
@@ -861,6 +883,20 @@ function Editor({ bordado, hilos, prendas, mob, estado, onGuardar, onVolver, onA
               <Boton small onClick={() => setZoom(z => clamp(z + 3, 8, 60))}>+</Boton>
               <Boton small activo={numeros} onClick={() => setNumeros(!numeros)} title="Numeración">123</Boton>
               <span ref={coordRef} style={{fontSize: 11, color: T.inkLt, marginLeft: "auto"}}></span>
+            </div>
+            <div style={{display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8}}>
+              <span style={{fontSize: 11, color: T.inkMid}}>Más puntos:</span>
+              {[["relleno", "▦ Relleno"], ["margarita", "✿ Margarita"], ["feston", "⊓ Festón"], ["cadeneta", "○ Cadeneta"]].map(t => (
+                <Boton key={t[0]} small activo={herr === t[0]} onClick={() => setHerr(t[0])}>{t[1]}</Boton>
+              ))}
+              {(herr === "margarita" || herr === "feston" || herr === "cadeneta") ? (
+                <span style={{display: "inline-flex", gap: 4, alignItems: "center", marginLeft: 6}}>
+                  <span style={{fontSize: 11, color: T.inkMid}}>{herr === "cadeneta" ? "Sentido" : "Hacia"}</span>
+                  {(herr === "margarita" ? ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"] : (herr === "feston" ? ["↑", "→", "↓", "←"] : ["↔", "↕"])).map((f, i) => (
+                    <Boton key={i} small activo={dir % (herr === "margarita" ? 8 : (herr === "feston" ? 4 : 2)) === i} onClick={() => setDir(i)}>{f}</Boton>
+                  ))}
+                </span>
+              ) : null}
             </div>
             {herr === "seleccion" ? (
               <div style={{display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8, padding: "6px 8px", background: T.bg, borderRadius: 4}}>
